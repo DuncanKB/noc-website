@@ -9,8 +9,8 @@ type Lang = 'en' | 'nl';
 const DISPLAY = "'Barlow Condensed','Arial Narrow',Arial,sans-serif";
 const BODY = "Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif";
 const MONO = "'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace";
-const L = { page: '#F5EEE9', text: '#191C1D', soft: '#5E5955', accent: '#B84300', fill: '#FD6002', rule: '#DCD3CC', card: '#ECE3DC' };
-const D = { page: '#191C1D', text: '#F5EEE9', soft: '#AAA49F', accent: '#FD6002', rule: '#3A3F41', card: '#232829' };
+const L = { page: '#F5EEE9', text: '#191C1D', soft: '#5E5955', accent: '#B84300', fill: '#FD6002', rule: '#DCD3CC' };
+const D = { page: '#191C1D', text: '#F5EEE9', soft: '#AAA49F', accent: '#FD6002', rule: '#3A3F41' };
 
 const SITE = 'https://www.nevermadeoutdoorclub.com';
 const INSTAGRAM = 'https://www.instagram.com/nevermadeoutdoorclub/';
@@ -26,11 +26,9 @@ const COPY = {
       'Thanks for joining. NOC is an outdoor app for chasing your firsts: the first summit, the first night outside, the first gravel ride. Not about being the fastest. About going somewhere new.',
     testers:
       'The iPhone app is almost ready. The first 50 on the list get to test it before anyone else: if that’s you, you’ll hear from us.',
-    meanwhile: 'Until then, come and say hi:',
-    instagram: 'INSTAGRAM',
-    instagramSub: 'What we’re building, the rides behind it',
-    discord: 'DISCORD',
-    discordSub: 'Plans, firsts and people to go with',
+    meanwhile: 'Until then, come say hi on Discord. That’s where the plans are made and the first testers meet.',
+    discord: 'JOIN THE DISCORD',
+    instagram: 'Or follow along on Instagram',
     after: 'After this, one email when the app launches. That’s it.',
     remove: (contact: string) =>
       `Signed up by mistake, or want off the list? Reply to this email or write to <a class="ac" href="mailto:${contact}" style="color:${L.accent};text-decoration:none;">${contact}</a> and we’ll delete your address.`,
@@ -45,11 +43,9 @@ const COPY = {
       'Fijn dat je erbij bent. NOC is een outdoor-app voor je eerste keren: je eerste top, je eerste nacht buiten, je eerste gravelrit. Niet wie het snelst is, maar ergens nieuw heen gaan.',
     testers:
       'De iPhone-app is bijna klaar. De eerste 50 op de lijst testen hem voor iedereen: hoor jij daarbij, dan hoor je van ons.',
-    meanwhile: 'Tot die tijd, kom gedag zeggen:',
-    instagram: 'INSTAGRAM',
-    instagramSub: 'Wat we bouwen, en de ritten erachter',
-    discord: 'DISCORD',
-    discordSub: 'Plannen, eerste keren en mensen om mee te gaan',
+    meanwhile: 'Kom tot die tijd gedag zeggen op Discord. Daar maken we plannen en ontmoeten de eerste testers elkaar.',
+    discord: 'KOM IN DE DISCORD',
+    instagram: 'Of volg ons op Instagram',
     after: 'Hierna nog één e-mail als de app uitkomt. Dat is alles.',
     remove: (contact: string) =>
       `Per ongeluk aangemeld, of wil je van de lijst? Antwoord op deze e-mail of mail <a class="ac" href="mailto:${contact}" style="color:${L.accent};text-decoration:none;">${contact}</a> en we verwijderen je adres.`,
@@ -57,13 +53,13 @@ const COPY = {
   },
 } as const;
 
-function card(href: string, title: string, sub: string): string {
-  return `<td class="cd" width="50%" style="background-color:${L.card};border-radius:14px;padding:16px;vertical-align:top;">
-    <a href="${href}" style="text-decoration:none;display:block;">
-      <span class="ac" style="font-family:${MONO};font-size:11px;letter-spacing:2px;font-weight:500;color:${L.accent};">${title} ↗</span><br>
-      <span class="sf" style="font-family:${BODY};font-size:13px;line-height:19px;color:${L.soft};">${sub}</span>
-    </a>
-  </td>`;
+// The one thing to tap. Dark words on orange: readable in light and dark.
+function button(href: string, label: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+            <td align="center" style="background-color:${L.fill};border-radius:14px;">
+              <a href="${href}" style="display:block;padding:17px 20px;font-family:${DISPLAY};font-size:22px;line-height:24px;letter-spacing:0.6px;font-weight:700;color:${L.text};text-decoration:none;">${label}</a>
+            </td>
+          </tr></table>`;
 }
 
 export function welcomeEmail(lang: Lang, contact: string): { subject: string; html: string; text: string } {
@@ -82,7 +78,6 @@ export function welcomeEmail(lang: Lang, contact: string): { subject: string; ht
 :root { color-scheme: light dark; supported-color-schemes: light dark; }
 @media (prefers-color-scheme: dark) {
   .bg { background-color: ${D.page} !important; }
-  .cd { background-color: ${D.card} !important; }
   .tx { color: ${D.text} !important; }
   .sf { color: ${D.soft} !important; }
   .ac { color: ${D.accent} !important; }
@@ -100,14 +95,11 @@ export function welcomeEmail(lang: Lang, contact: string): { subject: string; ht
         <tr><td class="tx" style="padding:8px 0 0;font-family:${DISPLAY};font-size:44px;line-height:46px;font-weight:700;color:${L.text};">${c.headline} <span class="ac" style="color:${L.accent};">${c.accent}</span></td></tr>
         <tr><td class="tx" style="padding:20px 0 0;font-family:${BODY};font-size:16px;line-height:24px;color:${L.text};">${c.intro}</td></tr>
         <tr><td class="tx" style="padding:16px 0 0;font-family:${BODY};font-size:16px;line-height:24px;color:${L.text};"><strong>${c.testers}</strong></td></tr>
-        <tr><td class="sf" style="padding:28px 0 12px;font-family:${BODY};font-size:14px;line-height:20px;color:${L.soft};">${c.meanwhile}</td></tr>
+        <tr><td class="tx" style="padding:16px 0 20px;font-family:${BODY};font-size:16px;line-height:24px;color:${L.text};">${c.meanwhile}</td></tr>
         <tr><td>
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-            ${card(INSTAGRAM, c.instagram, c.instagramSub)}
-            <td width="12" style="font-size:1px;line-height:1px;">&nbsp;</td>
-            ${card(DISCORD, c.discord, c.discordSub)}
-          </tr></table>
+          ${button(DISCORD, c.discord)}
         </td></tr>
+        <tr><td align="center" style="padding:16px 0 0;font-family:${BODY};font-size:14px;line-height:20px;"><a class="ac" href="${INSTAGRAM}" style="color:${L.accent};text-decoration:none;">${c.instagram} ↗</a></td></tr>
         <tr><td style="padding:28px 0 0;"><div class="rl" style="height:1px;background-color:${L.rule};line-height:1px;font-size:1px;">&nbsp;</div></td></tr>
         <tr><td class="tx" style="padding:20px 0 0;font-family:${BODY};font-size:14px;line-height:22px;color:${L.text};">${c.after}</td></tr>
         <tr><td class="sf" style="padding:12px 0 0;font-family:${BODY};font-size:13px;line-height:20px;color:${L.soft};">${c.remove(contact)}</td></tr>
@@ -128,8 +120,8 @@ export function welcomeEmail(lang: Lang, contact: string): { subject: string; ht
     c.testers,
     '',
     `${c.meanwhile}`,
-    `Instagram: ${INSTAGRAM}`,
     `Discord: ${DISCORD}`,
+    `Instagram: ${INSTAGRAM}`,
     '',
     c.after,
     c.remove(contact).replace(/<[^>]+>/g, ''),
