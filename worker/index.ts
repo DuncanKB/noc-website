@@ -1,11 +1,14 @@
 // The site's Worker. Static files (dist/) are served by Cloudflare's asset
 // handling; this script only adds:
-//  - nevermadeoutdoorclub.com → www.nevermadeoutdoorclub.com (one address for Google and shares)
+//  - nevermadeoutdoorclub.com → www.nevermadeoutdoorclub.com (one address for Google and shares),
+//    and http → https
 //  - POST /api/waitlist: stores an email address for the app-launch email, and
 //    (when the DISCORD_WEBHOOK secret is set) posts "new sign-up, N on the list"
 //    to a private Discord channel. The address itself never goes to Discord.
+//    At most 5 tries a minute per visitor (WAITLIST_LIMIT).
 //  - A welcome email to each NEW address (worker/welcome-email.ts), sent
 //    through Resend when the RESEND_API_KEY secret is set; without it, none.
+//    At most WELCOMES_PER_DAY, so a bot can't use up Resend's free emails.
 //  - GET /api/waitlist/count: how many are on the list, a number only (for the
 //    counter at the waitlist), cached for 5 minutes.
 // Export or delete the list: npm run waitlist:export / npm run waitlist:delete (scripts/waitlist.mjs).
@@ -16,7 +19,7 @@ import { welcomeEmail } from './welcome-email';
 // Just the bits of Cloudflare's D1 API this file uses.
 interface D1Database {
   prepare(sql: string): {
-    bind(...values: unknown[]): { run(): Promise<{ meta?: { changes?: number } }> };
+    bind(...values: unknown[]): { run(): Promise<{ meta?: { changes?: number } }>; first<T>(): Promise<T | null> };
     first<T>(): Promise<T | null>;
   };
 }
@@ -28,19 +31,25 @@ interface ExecutionContext {
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
   DB: D1Database;
+  WAITLIST_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   DISCORD_WEBHOOK?: string; // set with: npx wrangler secret put DISCORD_WEBHOOK
   RESEND_API_KEY?: string; // set with: npx wrangler secret put RESEND_API_KEY (a Resend key with sending access)
 }
 
 const APEX = 'nevermadeoutdoorclub.com';
+// Resend's free plan sends 100 a day, and the app's own emails (confirm your
+// account, reset your password) need them too.
+const WELCOMES_PER_DAY = 50;
 const EMAIL = /^[^\s@<>()[\]\,;:"]{1,64}@[^\s@<>()[\]\,;:"]+\.[a-z]{2,63}$/i;
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
-    if (url.hostname === APEX) {
+    const live = url.hostname === APEX || url.hostname === `www.${APEX}`;
+    if (url.hostname === APEX || (live && url.protocol === 'http:')) {
       url.hostname = `www.${APEX}`;
+      url.protocol = 'https:';
       return Response.redirect(url.toString(), 301);
     }
 
@@ -92,9 +101,16 @@ async function waitlist(request: Request, env: Env, url: URL, ctx: ExecutionCont
       ? Response.json(result === 'ok' ? { ok: true } : { ok: false, error: result }, { status })
       : Response.redirect(`${url.origin}${back}?waitlist=${result}#waitlist`, 303);
 
-  // Only accept form posts from this site.
-  const origin = request.headers.get('origin');
-  if (origin && new URL(origin).hostname !== url.hostname) return reply(403, 'error');
+  // Only accept form posts from this site. Browsers always say where a form
+  // post comes from; 'null' (a sandboxed page) is not this site either.
+  if (request.headers.get('origin') !== url.origin) return reply(403, 'error');
+
+  // A person signs up once; a bot keeps going. The visitor's address is only
+  // the key of a one-minute counter at Cloudflare, never stored here.
+  if (env.WAITLIST_LIMIT) {
+    const { success } = await env.WAITLIST_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' });
+    if (!success) return reply(429, 'error');
+  }
 
   let form: FormData;
   try {
@@ -120,7 +136,7 @@ async function waitlist(request: Request, env: Env, url: URL, ctx: ExecutionCont
     if (isNew && env.DISCORD_WEBHOOK) ctx.waitUntil(ping(env));
     // Only a new address gets the welcome; signing up again sends nothing.
     if (isNew && env.RESEND_API_KEY) ctx.waitUntil(welcome(env, email, back === '/nl' ? 'nl' : 'en'));
-    else console.log('waitlist: no ping', { isNew, webhookSet: Boolean(env.DISCORD_WEBHOOK) });
+    if (!isNew || !env.DISCORD_WEBHOOK) console.log('waitlist: no ping', { isNew, webhookSet: Boolean(env.DISCORD_WEBHOOK) });
   } catch (err) {
     console.error('waitlist insert failed', err);
     return reply(500, 'error');
@@ -147,6 +163,12 @@ async function count(env: Env): Promise<Response> {
 // address; the sign-up itself already succeeded.
 async function welcome(env: Env, to: string, lang: 'en' | 'nl'): Promise<void> {
   try {
+    const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM waitlist WHERE created_at > ?').bind(since).first<{ n: number }>();
+    if ((row?.n ?? 0) > WELCOMES_PER_DAY) {
+      console.warn('welcome email skipped: more sign-ups today than WELCOMES_PER_DAY');
+      return;
+    }
     const mail = welcomeEmail(lang, CONTACT_EMAIL);
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
