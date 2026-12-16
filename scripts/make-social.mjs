@@ -3,6 +3,9 @@
 // address. Writes marketing/instagram/ (not part of the website):
 //   story-<lang>.png  1080 x 1920  (keep the bottom free for the link sticker)
 //   post-<lang>.png   1080 x 1350  (4:5, the tallest feed size)
+//   question-post-<lang>.png, question-story-<lang>.png: "What have you never
+//   done outside?", a climb past firsts (the story keeps the middle free for
+//   Instagram's question sticker)
 // Run with `npm run social`.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -142,3 +145,66 @@ async function make(kind, lang) {
 
 mkdirSync(file('marketing/instagram'), { recursive: true });
 for (const kind of ['story', 'post']) for (const lang of ['en', 'nl']) await make(kind, lang);
+
+// ── The question: a route up a mountain past firsts, and the summit is yours ──
+const QUESTION = {
+  en: {
+    lines: ['WHAT HAVE YOU', 'NEVER DONE', 'OUTSIDE?'],
+    ask: 'TELL US IN THE COMMENTS',
+    firsts: ['FIRST NIGHT IN A TENT', 'FIRST TRAIL RUN', 'FIRST SUNRISE HIKE'],
+    yours: 'YOURS?',
+    address: 'NEVERMADEOUTDOORCLUB.COM',
+  },
+  nl: {
+    lines: ['WAT HEB JE', 'BUITEN NOG', 'NOOIT GEDAAN?'],
+    ask: 'VERTEL HET IN DE REACTIES',
+    firsts: ['EERSTE NACHT IN EEN TENT', 'EERSTE TRAILRUN', 'EERSTE ZONSOPKOMST'],
+    yours: 'DE JOUWE?',
+    address: 'NEVERMADEOUTDOORCLUB.COM/NL',
+  },
+};
+
+async function question(kind, lang) {
+  const c = QUESTION[lang];
+  const story = kind === 'story';
+  const W = 1080;
+  const H = story ? 1920 : 1350;
+  const s = story
+    ? { label: 250, size: 158, line: 144, first: 415, top: 1220 }
+    : { label: 120, size: 160, line: 146, first: 282, top: 730 };
+  const x = 80;
+  const y = (v) => s.top + v;
+  // Checkpoints on the way up; the last is the summit.
+  const stops = [[150, 415], [340, 305], [570, 190], [815, 0]];
+  const range = `M0 ${y(330)}L170 ${y(220)}L300 ${y(300)}L470 ${y(170)}L640 ${y(260)}L960 ${y(120)}L1080 ${y(210)}V${H}H0Z`;
+  const mountain = `M0 ${y(500)}L90 ${y(450)}L150 ${y(415)}L235 ${y(380)}L340 ${y(305)}L450 ${y(255)}L570 ${y(190)}L690 ${y(120)}L815 ${y(0)}L900 ${y(95)}L965 ${y(130)}L1080 ${y(270)}V${H}H0Z`;
+  const route = `M0 ${y(500)}L90 ${y(450)}L150 ${y(415)}L235 ${y(380)}L340 ${y(305)}L450 ${y(255)}L570 ${y(190)}L690 ${y(120)}L815 ${y(0)}`;
+  const head = c.lines.map((l, i) => text(barlow, l, x - 4, s.first + i * s.line, s.size, i === 2 ? ORANGE : ICE)).join('');
+  const firsts = c.firsts
+    .map((l, i) => {
+      const [px, py] = stops[i];
+      return `<circle cx="${px}" cy="${y(py)}" r="15" fill="${ORANGE}" stroke="${PAGE}" stroke-width="6"/>${text(barlow, l, px + 26, y(py) + 62, 42, ICE, { tracking: 1 })}`;
+    })
+    .join('');
+  const [sx, sy] = stops[3];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
+    <rect width="${W}" height="${H}" fill="${PAGE}"/>
+    ${glow(W, H, sx, y(60), 560)}
+    <path d="${range}" fill="#222728"/>
+    <path d="${mountain}" fill="#2C3234"/>
+    <path d="${route}" fill="none" stroke="${ORANGE}" stroke-width="8" stroke-linejoin="round"/>
+    <rect x="0" y="0" width="12" height="${H}" fill="${ORANGE}"/>
+    ${text(mono, 'NEVERMADE OUTDOOR CLUB', x, s.label, 30, ORANGE, { tracking: 4 })}
+    ${head}
+    ${story ? '' : text(mono, c.ask, x, s.first + 2 * s.line + 62, 28, STONE, { tracking: 3 })}
+    ${firsts}
+    <circle cx="${sx}" cy="${y(sy)}" r="24" fill="${PAGE}" stroke="${ORANGE}" stroke-width="8"/>
+    ${text(barlow, c.yours, sx, y(sy) - 48, 72, ORANGE, { anchor: 'middle', tracking: 1 })}
+    ${text(mono, c.address, x, story ? y(570) : H - 52, 28, STONE, { tracking: 3 })}
+  </svg>`;
+  const out = `marketing/instagram/question-${kind}-${lang}.png`;
+  await sharp(Buffer.from(svg)).png().toFile(file(out));
+  console.log(out);
+}
+
+for (const kind of ['story', 'post']) for (const lang of ['en', 'nl']) await question(kind, lang);
