@@ -335,7 +335,20 @@
   const status = document.getElementById('status');
   try {
     await Promise.all([document.fonts.load('700 90px Barlow'), document.fonts.load('500 30px Plex')]);
-    if (still !== null) {
+    if (q.has('cover')) {
+      // The cover: the whole route lit, moved to the middle so nothing is lost in
+      // the profile grid, which shows the middle 1080 x 1440.
+      frame(9.95);
+      const shot = await createImageBitmap(canvas);
+      c.fillStyle = PAGE;
+      c.fillRect(0, 0, W, H);
+      c.drawImage(shot, 0, 62);
+      c.fillStyle = ORANGE;
+      c.fillRect(0, 0, 12, H);
+      const png = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+      const res = await fetch(`/save/reel-cover-${lang}.png`, { method: 'POST', body: png });
+      status.textContent = res.ok ? `Saved: marketing/instagram/reel-cover-${lang}.png` : `Not saved (${res.status})`;
+    } else if (still !== null) {
       frame(Number(still));
       window.showFrame = frame;
       status.textContent = `Showing ${lang} at ${still} s`;

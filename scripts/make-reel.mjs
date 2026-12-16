@@ -2,7 +2,8 @@
 // website's mountain, a route that climbs it past firsts, and the summit is
 // yours. `npm run reel`, then open http://localhost:4400 (English) or
 // http://localhost:4400/?lang=nl in a browser: the page makes the video and it
-// is saved as marketing/instagram/reel-<lang>.mp4. ?t=5 shows one moment only.
+// is saved as marketing/instagram/reel-<lang>.mp4. ?cover makes the
+// cover picture (reel-cover-<lang>.png), ?t=5 shows one moment only.
 // Only reachable from this computer.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -17,7 +18,9 @@ const FILES = {
   '/font/barlow.woff2': ['node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2', 'font/woff2'],
   '/font/plex.woff2': ['node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2', 'font/woff2'],
 };
-const SAVES = { '/save/reel-en.mp4': 'reel-en.mp4', '/save/reel-nl.mp4': 'reel-nl.mp4' };
+const SAVES = Object.fromEntries(
+  ['reel-en.mp4', 'reel-nl.mp4', 'reel-cover-en.png', 'reel-cover-nl.png'].map((name) => [`/save/${name}`, name]),
+);
 
 createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
