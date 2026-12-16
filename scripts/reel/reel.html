@@ -1,0 +1,383 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>NOC reel</title>
+<!-- The Instagram Reel, drawn frame by frame. `npm run reel` serves this page;
+     open it in a browser: it shows the video being made and saves it in
+     marketing/instagram/. The mountain, its route and the camera are the
+     website's (src/components/FirstsMountain.astro). -->
+<style>
+  @font-face { font-family: Barlow; font-weight: 700; src: url(/font/barlow.woff2); }
+  @font-face { font-family: Plex; font-weight: 500; src: url(/font/plex.woff2); }
+  body { margin: 0; background: #0d0f10; color: #f5eee9; font: 15px system-ui; display: grid; justify-items: center; gap: 10px; }
+  canvas, video { height: calc(100vh - 60px); }
+  p { margin: 12px 0 0; }
+</style>
+<p id="status">Loading…</p>
+<script type="module">
+  const q = new URLSearchParams(location.search);
+  const lang = q.get('lang') === 'nl' ? 'nl' : 'en';
+  const still = q.get('t'); // ?t=5.2 shows one moment and saves nothing
+  const W = 1080, H = 1920, FPS = 30, SECONDS = 13;
+  const ORANGE = '#FD6002', PAGE = '#191C1D', ICE = '#F5EEE9', STONE = '#AAA49F';
+
+  const COPY = {
+    en: {
+      ask: ['WHAT HAVE YOU', 'NEVER DONE', 'OUTSIDE?'],
+      firsts: ['FIRST NIGHT IN A TENT', 'FIRST TRAIL RUN', 'FIRST SUNRISE HIKE', 'YOURS?'],
+      motto: ['DO THE THINGS', 'YOU HAVEN’T', 'DONE YET.'],
+      cta: 'TEST THE APP FIRST',
+      address: 'NEVERMADEOUTDOORCLUB.COM',
+    },
+    nl: {
+      ask: ['WAT HEB JE', 'BUITEN NOG', 'NOOIT GEDAAN?'],
+      firsts: ['EERSTE NACHT IN EEN TENT', 'EERSTE TRAILRUN', 'EERSTE ZONSOPKOMST', 'DE JOUWE?'],
+      motto: ['DOE WAT JE', 'NOG NOOIT', 'HEBT GEDAAN.'],
+      cta: 'TEST DE APP ALS EERSTE',
+      address: 'NEVERMADEOUTDOORCLUB.COM/NL',
+    },
+  }[lang];
+
+  // ── Timing (seconds) ──
+  const CLIMB = [1.3, 8.6]; // the route, foot to summit
+  const SWITCH = 10.1; // the question makes way for the motto
+  const START = 0.3; // the route comes out of the dark here
+  const STOPS = [0.45, 0.62, 0.8, 1];
+
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  const out3 = (v) => 1 - (1 - clamp(v)) ** 3;
+  // The walker slows down a little at each first.
+  const progressAt = (t) => {
+    const u = clamp((t - CLIMB[0]) / (CLIMB[1] - CLIMB[0])) * STOPS.length;
+    const i = Math.min(STOPS.length - 1, Math.floor(u));
+    const f = u - i;
+    const e = f * f * (3 - 2 * f) * 0.75 + f * 0.25;
+    const from = i ? STOPS[i - 1] : START;
+    return from + (STOPS[i] - from) * e;
+  };
+  const reachedAt = (i) => CLIMB[0] + ((CLIMB[1] - CLIMB[0]) * (i + 1)) / STOPS.length;
+
+  // ── The mountain (from the website) ──
+  const g = (dx, dz, sx, sz) => Math.exp(-((dx * dx) / (2 * sx * sx) + (dz * dz) / (2 * sz * sz)));
+  const height = (x, z) => {
+    let h =
+      3.4 * g(x - 0.8, z - 6.5, 1.7, 1.9) +
+      1.6 * g(x + 3.6, z - 8, 1.5, 2) +
+      1.3 * g(x - 4.6, z - 8.5, 1.7, 2.2) +
+      0.6 * g(x + 1.2, z - 3.5, 1.2, 1);
+    h += 0.12 * Math.sin(x * 2.3 + z * 1.1) * Math.sin(z * 1.9 - x * 0.7);
+    return h + 0.18 * (h / 3.4) * (1 - Math.abs(Math.sin(x * 3.1 + z * 2.2)));
+  };
+  const KEYS = [[-2.1, 1], [-0.5, 2.2], [-1.7, 3.4], [-0.1, 4.4], [-1, 5.3], [0.2, 5.9], [0.8, 6.5]];
+  const cat = (a, b, c, d, t) =>
+    0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+  const raw = [];
+  for (let i = 0; i < KEYS.length - 1; i++) {
+    const [a, b, c, d] = [KEYS[Math.max(0, i - 1)], KEYS[i], KEYS[i + 1], KEYS[Math.min(KEYS.length - 1, i + 2)]];
+    for (let s = 0; s < 400; s++) {
+      const x = cat(a[0], b[0], c[0], d[0], s / 400);
+      const z = cat(a[1], b[1], c[1], d[1], s / 400);
+      raw.push([x, height(x, z) + 0.05, z]);
+    }
+  }
+  raw.push([0.8, height(0.8, 6.5) + 0.05, 6.5]);
+  let total = 0;
+  const lens = raw.map((p, i) =>
+    i ? (total += Math.hypot(p[0] - raw[i - 1][0], p[1] - raw[i - 1][1], p[2] - raw[i - 1][2])) : 0,
+  );
+  const route = raw.map((p, i) => [...p, lens[i] / total]);
+  const pointAt = (t) => route.find((p) => p[3] >= t) ?? route.at(-1);
+
+  const GW = 1080, GH = 1180, GY = 610; // where the mountain sits in the frame
+  const glc = new OffscreenCanvas(GW, GH);
+  const gl = glc.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true });
+  const PROJECT = `uniform vec4 cam; uniform vec2 focal;
+    vec4 project(vec3 p) { vec3 r = vec3(p.x, p.y - cam.x, p.z - cam.y);
+      return vec4(r.x * focal.x, (r.y * cam.z + r.z * cam.w) * focal.y, 0.0, -r.y * cam.w + r.z * cam.z); }`;
+  const prog = (vs, fs) => {
+    const p = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p, s);
+    }
+    gl.linkProgram(p);
+    return p;
+  };
+  const terrain = prog(
+    `attribute vec4 a; attribute float l; uniform float t; varying float vLight; varying float vFade; ${PROJECT}
+     void main() { vec4 p = project(a.xyz); gl_Position = vec4(p.xy, 0.0, p.w);
+       float shimmer = 0.85 + 0.15 * sin(t * 1.6 + a.x * 1.3 + a.z * 0.9);
+       vLight = clamp(l * shimmer, 0.0, 1.0); vFade = a.w; gl_PointSize = clamp(14.0 / p.w, 1.2, 3.4) * 2.1; }`,
+    `precision mediump float; varying float vLight; varying float vFade;
+     void main() { float dot = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5));
+       vec3 col = mix(vec3(0.992, 0.376, 0.008), vec3(1.0, 0.78, 0.55), vLight * vLight * 0.6);
+       float a = min(1.0, dot * vFade * (0.18 + 1.45 * vLight)); gl_FragColor = vec4(col * a, a); }`,
+  );
+  const line = prog(
+    `attribute vec4 a; uniform float progress; varying float vDone; varying float vT; ${PROJECT}
+     void main() { vec4 p = project(a.xyz); gl_Position = vec4(p.xy, 0.0, p.w); vDone = step(a.w, progress); vT = a.w;
+       gl_PointSize = mix(6.0, 12.0, vDone); }`,
+    `precision mediump float; varying float vDone; varying float vT;
+     void main() { float dot = smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5)); float dash = step(0.5, fract(vT * 90.0));
+       vec3 col = mix(vec3(0.56, 0.54, 0.52), vec3(1.0, 0.45, 0.1), vDone);
+       float a = dot * mix(0.5 * dash, 1.0, vDone); gl_FragColor = vec4(col * a, a); }`,
+  );
+  const smooth = (a, b, v) => {
+    const x = clamp((v - a) / (b - a));
+    return x * x * (3 - 2 * x);
+  };
+  const COLS = 300, ROWS = 200;
+  const pts = new Float32Array(COLS * ROWS * 5); // x, y, z, fade, light
+  const sunLen = Math.hypot(0.55, 0.6, 0.45);
+  for (let r = 0, k = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++, k += 5) {
+      const x = -7 + (14 * c) / (COLS - 1) + (r % 2 ? 7 / COLS : 0);
+      const z = (12 * r) / (ROWS - 1);
+      const h = height(x, z);
+      const nx = height(x - 0.05, z) - height(x + 0.05, z);
+      const nz = height(x, z - 0.05) - height(x, z + 0.05);
+      const sun = Math.max(0, (nx * 0.55 + 0.1 * 0.6 - nz * 0.45) / (Math.hypot(nx, 0.1, nz) * sunLen));
+      const fade = smooth(0, 1.2, z) * (1 - smooth(10, 12, z)) * (1 - smooth(5.5, 7, Math.abs(x)));
+      pts.set([x, h, z, fade, (0.15 + 0.85 * sun) * (0.35 + h / 3)], k);
+    }
+  }
+  const buffer = (data) => {
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    return b;
+  };
+  const terrainBuf = buffer(pts);
+  const routeBuf = buffer(new Float32Array(route.filter((p) => p[3] >= START).flat()));
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  gl.viewport(0, 0, GW, GH);
+
+  const FY = 1.95, FX = (FY * GH) / GW;
+  const camera = (p) => {
+    const pitch = 0.28 + p * 0.04;
+    return { y: 4.2 - p * 0.5, z: -2.6 + p * 1.5, c: Math.cos(pitch), s: Math.sin(pitch) };
+  };
+  const toScreen = ([x, y, z], cam) => {
+    const ry = y - cam.y, rz = z - cam.z;
+    const zc = -ry * cam.s + rz * cam.c, yc = ry * cam.c + rz * cam.s;
+    return [((x * FX) / zc / 2 + 0.5) * GW, GY + (0.5 - (yc * FY) / zc / 2) * GH];
+  };
+  const drawMountain = (p, t, cam) => {
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    for (const pr of [terrain, line]) {
+      gl.useProgram(pr);
+      gl.uniform4f(gl.getUniformLocation(pr, 'cam'), cam.y, cam.z, cam.c, cam.s);
+      gl.uniform2f(gl.getUniformLocation(pr, 'focal'), FX, FY);
+      const at = gl.getAttribLocation(pr, 'a');
+      gl.enableVertexAttribArray(at);
+      if (pr === terrain) {
+        gl.uniform1f(gl.getUniformLocation(pr, 't'), t);
+        gl.bindBuffer(gl.ARRAY_BUFFER, terrainBuf);
+        gl.vertexAttribPointer(at, 4, gl.FLOAT, false, 20, 0);
+        const lt = gl.getAttribLocation(pr, 'l');
+        gl.enableVertexAttribArray(lt);
+        gl.vertexAttribPointer(lt, 1, gl.FLOAT, false, 20, 16);
+        gl.drawArrays(gl.POINTS, 0, COLS * ROWS);
+        gl.disableVertexAttribArray(lt);
+      } else {
+        gl.uniform1f(gl.getUniformLocation(pr, 'progress'), p);
+        gl.bindBuffer(gl.ARRAY_BUFFER, routeBuf);
+        gl.vertexAttribPointer(at, 4, gl.FLOAT, false, 0, 0);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawArrays(gl.POINTS, 0, route.filter((r) => r[3] >= START).length);
+        gl.blendFunc(gl.ONE, gl.ONE);
+      }
+      gl.disableVertexAttribArray(at);
+    }
+  };
+
+  // ── The frame ──
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  document.body.append(canvas);
+  const c = canvas.getContext('2d', { alpha: false });
+  const text = (str, x, y, font, color, { tracking = 0, alpha = 1 } = {}) => {
+    c.save();
+    c.globalAlpha = alpha;
+    c.font = font;
+    c.letterSpacing = `${tracking}px`;
+    c.fillStyle = color;
+    c.fillText(str, x, y);
+    c.restore();
+  };
+  // Lines that rise into place one after the other, and leave upwards.
+  const headline = (lines, t, { from, to }) => {
+    lines.forEach((l, i) => {
+      const inn = from === undefined ? 1 : out3((t - from - i * 0.12) / 0.5);
+      const gone = to === undefined ? 0 : out3((t - to - i * 0.05) / 0.3);
+      if (inn <= 0 || gone >= 1) return;
+      const y = 452 + i * 142;
+      c.save();
+      c.beginPath();
+      c.rect(0, y - 136, W, 156);
+      c.clip();
+      text(l, 76, y + (1 - inn) * 150 - gone * 150, '700 156px Barlow', i === 2 ? ORANGE : ICE);
+      c.restore();
+    });
+  };
+
+  function frame(t) {
+    const p = progressAt(t);
+    const cam = camera(p);
+    c.fillStyle = PAGE;
+    c.fillRect(0, 0, W, H);
+    const [sx, sy] = toScreen(route.at(-1), cam);
+    const arrived = out3((t - reachedAt(3)) / 0.9);
+    const glow = c.createRadialGradient(sx, sy, 0, sx, sy, 640);
+    glow.addColorStop(0, `rgba(253,96,2,${0.14 + 0.07 * p + 0.16 * arrived})`);
+    glow.addColorStop(1, 'rgba(253,96,2,0)');
+    c.fillStyle = glow;
+    c.fillRect(0, 0, W, H);
+
+    drawMountain(p, t, cam);
+    c.drawImage(glc, 0, GY);
+
+    // The checkpoints light up as the route reaches them.
+    STOPS.forEach((s, i) => {
+      const [x, y] = toScreen(pointAt(s), cam);
+      const on = out3((t - reachedAt(i)) / 0.45);
+      const r = (i === 3 ? 20 : 15) + on * 4;
+      const pulse = clamp((t - reachedAt(i)) / 0.9);
+      if (pulse > 0 && pulse < 1) {
+        c.strokeStyle = `rgba(253,96,2,${(1 - pulse) * 0.9})`;
+        c.lineWidth = 5;
+        c.beginPath();
+        c.arc(x, y, r + out3(pulse) * (i === 3 ? 170 : 80), 0, 7);
+        c.stroke();
+      }
+      c.save();
+      c.shadowColor = ORANGE;
+      c.shadowBlur = 46 * on;
+      c.fillStyle = on > 0.3 ? ORANGE : PAGE;
+      c.strokeStyle = on > 0.3 ? ORANGE : '#8a8f90';
+      c.lineWidth = 5;
+      c.beginPath();
+      c.arc(x, y, r, 0, 7);
+      c.fill();
+      c.stroke();
+      c.restore();
+    });
+    // The walker.
+    if (p > START + 0.005 && p < 0.999) {
+      const [x, y] = toScreen(pointAt(p), cam);
+      c.save();
+      c.shadowColor = ORANGE;
+      c.shadowBlur = 50;
+      c.fillStyle = ICE;
+      for (let i = 0; i < 2; i++) {
+        c.beginPath();
+        c.arc(x, y, 12, 0, 7);
+        c.fill();
+      }
+      c.restore();
+    }
+
+    // Dark behind the words at the bottom.
+    const shade = c.createLinearGradient(0, 1330, 0, 1490);
+    shade.addColorStop(0, 'rgba(25,28,29,0)');
+    shade.addColorStop(1, 'rgba(25,28,29,0.94)');
+    c.fillStyle = shade;
+    c.fillRect(0, 1330, W, H - 1330);
+
+    c.fillStyle = ORANGE;
+    c.fillRect(0, 0, 12, H);
+    text('NEVERMADE OUTDOOR CLUB', 80, 286, '500 30px Plex', ORANGE, { tracking: 4 });
+    // The question is there from the first frame: it is the cover and the hook.
+    headline(COPY.ask, t, { to: SWITCH });
+    headline(COPY.motto, t, { from: SWITCH + 0.3 });
+
+    // The first that was just reached.
+    STOPS.forEach((_, i) => {
+      const from = reachedAt(i) - 0.1;
+      const to = i < 3 ? reachedAt(i + 1) - 0.3 : SWITCH;
+      const inn = out3((t - from) / 0.4), gone = out3((t - to) / 0.25);
+      if (inn <= 0 || gone >= 1) return;
+      const alpha = inn * (1 - gone), dy = (1 - inn) * 40 - gone * 30;
+      if (i < 3) text(`0${i + 1}`, 80, 1432 + dy, '500 34px Plex', ORANGE, { tracking: 4, alpha });
+      const [size, y, color] = i < 3 ? [96, 1530, ICE] : [150, 1520, ORANGE];
+      text(COPY.firsts[i], 78, y + dy, `700 ${size}px Barlow`, color, { alpha });
+    });
+
+    const end = out3((t - SWITCH - 0.8) / 0.5);
+    if (end > 0) {
+      const dy = (1 - end) * 40;
+      const font = '700 82px Barlow'; // clear of the Reels buttons on the right
+      text(COPY.cta, 78, 1500 + dy, font, ICE, { alpha: end, tracking: 1 });
+      c.save();
+      c.font = font;
+      c.letterSpacing = '1px';
+      const ax = 78 + c.measureText(COPY.cta).width + 26 + Math.sin((t - SWITCH) * 5) * 8;
+      c.globalAlpha = end;
+      c.strokeStyle = ORANGE;
+      c.lineWidth = 10;
+      c.beginPath();
+      c.moveTo(ax, 1469 + dy);
+      c.lineTo(ax + 54, 1469 + dy);
+      c.moveTo(ax + 30, 1441 + dy);
+      c.lineTo(ax + 58, 1469 + dy);
+      c.lineTo(ax + 30, 1497 + dy);
+      c.stroke();
+      c.restore();
+      text(COPY.address, 80, 1562 + dy, '500 32px Plex', STONE, { tracking: 3, alpha: end });
+    }
+  }
+
+  const status = document.getElementById('status');
+  try {
+    await Promise.all([document.fonts.load('700 90px Barlow'), document.fonts.load('500 30px Plex')]);
+    if (still !== null) {
+      frame(Number(still));
+      window.showFrame = frame;
+      status.textContent = `Showing ${lang} at ${still} s`;
+    } else {
+      const { mp4 } = await import('/mp4.mjs');
+      const total = SECONDS * FPS;
+      const frames = [];
+      let config, failed;
+      const encoder = new VideoEncoder({
+        output(chunk, meta) {
+          const data = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(data);
+          frames.push({ data, key: chunk.type === 'key' });
+          config ??= meta?.decoderConfig;
+        },
+        error: (e) => (failed = e),
+      });
+      encoder.configure({
+        codec: 'avc1.640028', width: W, height: H, framerate: FPS, bitrate: 14e6, avc: { format: 'avc' }, latencyMode: 'quality',
+      });
+      for (let i = 0; i < total && !failed; i++) {
+        frame(i / FPS);
+        const f = new VideoFrame(canvas, { timestamp: (i * 1e6) / FPS, duration: 1e6 / FPS });
+        encoder.encode(f, { keyFrame: i % FPS === 0 });
+        f.close();
+        while (encoder.encodeQueueSize > 4) await new Promise((r) => setTimeout(r, 4));
+        if (i % 10 === 0) {
+          status.textContent = `Making reel-${lang}.mp4: ${Math.round((100 * i) / total)}%`;
+          await new Promise((r) => setTimeout(r));
+        }
+      }
+      await encoder.flush();
+      if (failed) throw failed;
+      const video = mp4({ width: W, height: H, fps: FPS, frames, avcC: new Uint8Array(config.description), color: config.colorSpace });
+      const res = await fetch(`/save/reel-${lang}.mp4`, { method: 'POST', body: video });
+      // Play the finished file in place of the drawing, as a check.
+      const player = Object.assign(document.createElement('video'), { controls: true, loop: true, muted: true, autoplay: true });
+      player.src = URL.createObjectURL(new Blob([video], { type: 'video/mp4' }));
+      canvas.replaceWith(player);
+      status.textContent = res.ok ? `Saved: marketing/instagram/reel-${lang}.mp4` : `Not saved (${res.status})`;
+    }
+  } catch (e) {
+    status.textContent = `Error: ${e?.stack ?? e}`;
+  }
+</script>

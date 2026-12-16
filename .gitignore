@@ -13,3 +13,6 @@ screens-src/
 
 # Waitlist exports: email addresses, never commit
 waitlist-export/
+
+# Reels (20 MB each): make them again with npm run reel
+marketing/instagram/*.mp4
